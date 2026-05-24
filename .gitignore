@@ -1,0 +1,37 @@
+# secrets
+.env
+*.env
+.env.dev
+.env.local
+!.env.example
+!.env.dev.example
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# node
+node_modules/
+.next/
+out/
+npm-debug.log*
+
+# data / artifacts
+thumbnails/
+.thumbnails/
+*.tif
+*.tiff
+.DS_Store
+frontend/tsconfig.tsbuildinfo
+
+# runtime / generated
+backend/celerybeat-schedule
+backend/celerybeat-schedule.db
+
+# IDE / tooling
+.claude/

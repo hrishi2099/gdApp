@@ -1,0 +1,28 @@
+# Caddy reverse proxy with automatic HTTPS.
+# On a VPS set DOMAIN=yourdomain.com in .env and point DNS at the server;
+# Caddy fetches a Let's Encrypt cert automatically. For local dev DOMAIN=localhost
+# uses Caddy's internal CA (browser will warn once).
+
+{$DOMAIN:localhost} {
+	encode gzip
+
+	# API -> FastAPI backend (path prefix /api is kept and expected by the backend)
+	@api path /api/*
+	handle @api {
+		reverse_proxy backend:8000
+	}
+
+	# Everything else -> Next.js frontend
+	handle {
+		reverse_proxy frontend:3000
+	}
+
+	# Baseline security headers (app also sets its own on API responses)
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+}
