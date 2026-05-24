@@ -10,8 +10,16 @@ the web process.
 from __future__ import annotations
 
 import logging
+import os
 from dataclasses import dataclass
 from datetime import date, datetime
+
+# On Windows, PostGIS ships an older proj.db that PROJ rejects.
+# If PROJ_DATA is set in the environment (e.g. via .env.dev), honour it before
+# rasterio's C extensions initialise PROJ. No-op on Linux/Docker where this
+# env var is never set.
+if os.environ.get("PROJ_DATA"):
+    os.environ.setdefault("PROJ_LIB", os.environ["PROJ_DATA"])
 
 import numpy as np
 import rasterio

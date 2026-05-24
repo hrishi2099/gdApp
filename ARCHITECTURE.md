@@ -16,13 +16,17 @@ excavation, clearing, vegetation loss). Detected changes become reviewable, aler
 | Detection target | Roads, excavation, clearing, vegetation loss (>10 m) | Pixel size is ~10 m; sub-meter objects (potholes) are **not** detectable from this imagery. |
 | Backend | Python 3.12 + FastAPI + Celery | Best geospatial/ML ecosystem (rasterio, GDAL, shapely, numpy). |
 | Frontend | Next.js 14 (App Router) + MapLibre GL | Modern React; MapLibre is open-source, no token required. |
-| Database | PostgreSQL 16 + PostGIS 3.4 | First-class geometry storage & spatial queries. |
+| Database | PostgreSQL 16 + PostGIS 3.4 (Docker target); PG18 + PostGIS 3.6 verified in native dev | First-class geometry storage & spatial queries. |
 | Async | Celery + Redis | Imagery processing is slow & I/O heavy → offload from API. |
 | Deployment | Docker Compose on a Hostinger VPS | Self-hosted, cloud-agnostic, cheap. Caddy reverse proxy = automatic HTTPS. |
 
 > **Pluggability:** the imagery layer is an interface (`ImageryProvider`). Sentinel-2 is the
 > default implementation; a commercial sub-meter provider (Planet/Airbus) can be dropped in
 > later without touching the detection or API layers.
+
+> **Verified 2026-05-24:** the full Sentinel-2 pipeline (STAC search → windowed COG reads →
+> NDVI differencing → ChangeEvent DB write + thumbnails) has been run end-to-end on real
+> imagery. Test location: Rondônia, Brazil. Result: 13.6 km² change detected, score=0.075.
 
 ---
 

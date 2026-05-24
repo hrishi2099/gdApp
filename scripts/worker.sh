@@ -13,4 +13,10 @@ cd backend
 [ -d .venv ] || { echo "Run 'make backend' once first to create the venv."; exit 1; }
 # shellcheck disable=SC1091
 source .venv/bin/activate
-exec celery -A app.workers.celery_app.celery worker --loglevel=info --concurrency=2
+# Windows requires --pool=solo (prefork uses shared memory that Windows denies).
+# On Linux/Docker the default prefork pool is used automatically.
+if [[ "$OSTYPE" == "msys" || "$OSTYPE" == "cygwin" || "$OS" == "Windows_NT" ]]; then
+  exec celery -A app.workers.celery_app.celery worker --loglevel=info --concurrency=1 --pool=solo
+else
+  exec celery -A app.workers.celery_app.celery worker --loglevel=info --concurrency=2
+fi

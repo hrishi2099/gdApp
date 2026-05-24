@@ -32,6 +32,7 @@ frontend/tsconfig.tsbuildinfo
 # runtime / generated
 backend/celerybeat-schedule
 backend/celerybeat-schedule.db
+backend/test_output/
 
 # IDE / tooling
 .claude/

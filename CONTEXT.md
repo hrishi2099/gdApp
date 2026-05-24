@@ -1,7 +1,7 @@
 # gdApp — Project Context & Handoff
 
 > **Purpose of this file:** a complete, self-contained snapshot so anyone (or a future
-> AI session) can resume work without re-deriving the project. Last updated **2026-05-23**.
+> AI session) can resume work without re-deriving the project. Last updated **2026-05-24**.
 > For the formal design see [ARCHITECTURE.md](./ARCHITECTURE.md); for running it see
 > [README.md](./README.md). This file is the "what/why/where we are" overview.
 
@@ -27,28 +27,33 @@ imagery layer is kept **pluggable** so a commercial sub-meter provider could be 
 
 ---
 
-## 2. Current status (as of 2026-05-23)
+## 2. Current status (as of 2026-05-24)
 
-**Working & verified MVP**, running locally on this machine. Built in order:
+**Working & verified MVP**, running natively on Windows 11 (no Docker). Built in order:
 1. Architecture doc + full MVP (backend, frontend, DB, Docker, reverse proxy).
 2. No-Docker local dev path (Makefile + scripts + `.env.dev`).
 3. **Bug fix**: auth endpoints were 500-ing (see §8). Fixed and verified.
 4. UX feature bundle: **before/after slider**, **per-plot history timeline**,
    **edit boundary (redraw)**, **GeoJSON boundary import**.
+5. **Sentinel-2 E2E verified** on real imagery (see below).
 
-**Verification done this session:**
+**Verified (2026-05-23):**
 - Backend imports cleanly (`import app.main` → 23 routes); `compileall` clean.
 - Alembic migration renders valid SQL offline (PostGIS extension, tables, GiST indexes).
 - Frontend `tsc --noEmit` clean; `next build` succeeds (standalone output).
 - Auth flow tested live via curl: register → 201, login → 200, wrong password → 401.
 - Geodesic area helper sanity-checked (~1.24 km² for a 0.01° box).
 
-**NOT yet done / unverified:**
-- Never run a **real Sentinel-2 detection end-to-end** (no confirmed change event from real
-  imagery). The worker code is correct but the actual STAC fetch + COG read + NDVI run on a
-  real plot hasn't been observed producing an event.
+**Verified (2026-05-24):**
+- Real Sentinel-2 E2E run confirmed: STAC search → COG reads → NDVI diff → ChangeEvent written
+  to DB with thumbnails. Test plot: Rondônia, Brazil (-63.05,-10.50,-62.90,-10.35),
+  baseline 2021-07-04 → current 2026-04-24, 13.6 km² change detected, score=0.075.
+- `backend/scripts/test_sentinel.py` is the standalone verification script (no DB/Celery needed).
+- Two Windows-specific bugs found and fixed (see §8 items 7 and 8).
+
+**Still not done:**
 - No automated test suite.
-- Docker Compose stack not booted end-to-end (only native dev was run).
+- Docker Compose stack not booted end-to-end (only native Windows dev has been run).
 
 ---
 
@@ -59,7 +64,7 @@ imagery layer is kept **pluggable** so a commercial sub-meter provider could be 
 | Frontend | Next.js **14.2.35** (App Router, TS) + **MapLibre GL** 4.7 | 14.2.35 = latest 14.x (clears critical npm advisory). MapLibre loaded via dynamic import, `ssr:false`. |
 | API | Python **3.12** + **FastAPI** 0.115 | `gunicorn`+uvicorn workers in prod, `uvicorn --reload` in dev. |
 | Async | **Celery** 5.4 + **Redis** 7 | `worker` runs detection; `beat` schedules scans. |
-| DB | **PostgreSQL 16 + PostGIS 3.4** | SQLAlchemy 2.0 + GeoAlchemy2 + Alembic. |
+| DB | **PostgreSQL 18 + PostGIS 3.6** (local dev); Docker target is PG16+PostGIS3.4 | SQLAlchemy 2.0 + GeoAlchemy2 + Alembic. |
 | Imagery | Sentinel-2 L2A COGs via **Earth Search STAC** (AWS Open Data) | `rasterio`/GDAL windowed reads; `pystac-client`. No API key needed. |
 | Auth | Argon2id (passlib) + JWT (PyJWT) | access + refresh tokens. |
 | Rate limit | **slowapi** (Redis-backed) | see §8 gotcha. |
@@ -97,6 +102,8 @@ gdApp/
 │       ├── services/          # geo (GeoJSON<->PostGIS, area), imagery (STAC+COG), detection (NDVI)
 │       ├── workers/           # celery_app, tasks (analyze_plot, scan_due_plots)
 │       └── alembic/versions/0001_initial.py
+│   └── scripts/
+│       └── test_sentinel.py   # standalone Sentinel-2 E2E test (no DB/Celery needed)
 │
 └── frontend/
     ├── Dockerfile             # multi-stage, Next standalone output
@@ -111,18 +118,59 @@ gdApp/
 
 ## 5. How to run
 
-### Native (no Docker) — currently in use on this machine
-```bash
-make setup     # ONE TIME: apt-installs Postgres+PostGIS & Redis, creates DB, writes .env.dev
-make backend   # FastAPI on :8000 (creates venv at backend/.venv, runs migrations)
-make worker    # Celery worker
-make beat      # Celery scheduler
-make frontend  # Next dev server on :3000  ->  http://localhost:3000
-```
-Config: **`.env.dev`** (localhost hosts). Scripts in `scripts/` source it and force an
-absolute `THUMBNAIL_DIR` so backend+worker share thumbnails.
+### Native on Windows (current setup — no Docker)
 
-### Docker
+Prerequisites already installed on this machine:
+- PostgreSQL 18 + PostGIS 3.6 (service: `postgresql-x64-18`, running on :5432)
+- Memurai (Redis-compatible, running on :6379)
+- Python 3.12 at `C:\Python312\python.exe`
+- Node 24 / npm 11
+
+Run each process in a separate CMD window:
+
+**CMD 1 — Backend**
+```cmd
+cd C:\Users\hrish\Documents\gdApp\backend
+.venv\Scripts\activate
+set POSTGRES_USER=gdapp& set POSTGRES_PASSWORD=devpass& set POSTGRES_DB=gdapp& set POSTGRES_HOST=localhost& set POSTGRES_PORT=5432
+set REDIS_URL=redis://localhost:6379/0& set JWT_SECRET=dev-only-secret& set CORS_ORIGINS=http://localhost:3000
+set THUMBNAIL_DIR=C:\Users\hrish\Documents\gdApp\.thumbnails& set ACCESS_TOKEN_EXPIRE_MINUTES=30& set REFRESH_TOKEN_EXPIRE_DAYS=14
+set PROJ_DATA=C:\Users\hrish\Documents\gdApp\backend\.venv\Lib\site-packages\rasterio\proj_data
+set PROJ_LIB=%PROJ_DATA%
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+```
+
+**CMD 2 — Celery worker** (use `--pool=solo` on Windows — see §8 item 8)
+```cmd
+cd C:\Users\hrish\Documents\gdApp\backend
+.venv\Scripts\activate
+set POSTGRES_USER=gdapp& set POSTGRES_PASSWORD=devpass& set POSTGRES_DB=gdapp& set POSTGRES_HOST=localhost& set POSTGRES_PORT=5432
+set REDIS_URL=redis://localhost:6379/0& set JWT_SECRET=dev-only-secret
+set THUMBNAIL_DIR=C:\Users\hrish\Documents\gdApp\.thumbnails
+set PROJ_DATA=C:\Users\hrish\Documents\gdApp\backend\.venv\Lib\site-packages\rasterio\proj_data
+set PROJ_LIB=%PROJ_DATA%
+celery -A app.workers.celery_app.celery worker --loglevel=info --concurrency=1 --pool=solo
+```
+
+**CMD 3 — Celery beat**
+```cmd
+cd C:\Users\hrish\Documents\gdApp\backend
+.venv\Scripts\activate
+set POSTGRES_USER=gdapp& set POSTGRES_PASSWORD=devpass& set POSTGRES_DB=gdapp& set POSTGRES_HOST=localhost& set POSTGRES_PORT=5432
+set REDIS_URL=redis://localhost:6379/0& set JWT_SECRET=dev-only-secret
+celery -A app.workers.celery_app.celery beat --loglevel=info
+```
+
+**CMD 4 — Frontend**
+```cmd
+cd C:\Users\hrish\Documents\gdApp\frontend
+set NEXT_PUBLIC_API_BASE=http://localhost:8000/api
+npm run dev
+```
+
+Open **http://localhost:3000**. API docs at **http://localhost:8000/api/docs**.
+
+### Docker (untested end-to-end, target: Hostinger VPS)
 ```bash
 cp .env.example .env   # set JWT_SECRET, POSTGRES_PASSWORD, DOMAIN, CORS_ORIGINS
 docker compose up --build -d   # https://localhost (or your DOMAIN)
@@ -136,19 +184,18 @@ registration auto-logs you in). Then draw or import a plot.
 
 ## 6. Current environment state (this machine)
 
-- Native **Postgres (:5432)**, **Redis (:6379)**, **backend (:8000)**, **frontend (:3000)** were
-  all running. Backend via `backend/.venv` with `uvicorn --reload`; worker + beat via Celery.
-- `.env.dev` exists (POSTGRES_USER=`gdapp`, password `devpass`, db `gdapp`).
-- **Database has 0 users** — it's clean. Diagnostic test accounts were created then deleted.
-  Register a real account to start.
-- `backend/.venv` exists with full requirements installed (incl. rasterio/pystac/alembic).
-- `frontend/node_modules` installed; a production `.next` build exists from verification.
-- ⚠️ Running `npm run build` while `next dev` is live can momentarily confuse the dev server's
-  `.next`; if the dev UI looks off, restart `make frontend`.
+**Machine:** Windows 11 Pro, `C:\Users\hrish\Documents\gdApp`
 
-> **Bash note for future sessions:** the shell tool's working directory **persists** between
-> commands. Several commands above assume project root — `cd /home/winterwolf/newProject/gdApp`
-> first, or use absolute paths. `.env.dev` is at repo root, not in `backend/`.
+- **PostgreSQL 18** service `postgresql-x64-18` running on :5432. DB: `gdapp`, user: `gdapp`, password: `devpass`. Postgres superuser password: `root`.
+- **Memurai** (Redis-compatible) running on :6379. No auth.
+- **PostGIS 3.6** installed on the `gdapp` database.
+- `backend/.venv` exists — Python 3.12, full requirements installed (rasterio, pystac, alembic, etc.).
+- `frontend/node_modules` installed.
+- `.env.dev` exists at repo root with all required vars including `PROJ_DATA`/`PROJ_LIB` (Windows PROJ fix).
+- **Database has test users** from E2E verification (`test@example.com`, `test2@example.com`). Clear them or register a fresh org to start clean.
+- ⚠️ Running `npm run build` while `next dev` is live can momentarily confuse the dev server's `.next`; restart `npm run dev` if the UI looks broken.
+
+> **Path note for future sessions:** project root is `C:\Users\hrish\Documents\gdApp`. `.env.dev` is at repo root, not in `backend/`. Use CMD or PowerShell — the bash scripts assume Linux and will fail on Windows (WSL has no full distro installed).
 
 ---
 
@@ -191,6 +238,17 @@ registration auto-logs you in). Then draw or import a plot.
    Native dev relies on rasterio's bundled GDAL.
 6. **Next.js advisories:** pinned 14.2.35. Remaining `npm audit` items need Next 15/16 (major)
    and concern features we don't use (next/image optimizer, middleware, i18n, rewrites).
+7. **PROJ database conflict on Windows (FIXED).** PostGIS ships an old `proj.db` (layout version 2)
+   in `C:\Program Files\PostgreSQL\18\share\contrib\postgis-3.6\proj\`. Rasterio expects version ≥ 4.
+   When rasterio imports GDAL/PROJ it picks up the PostGIS path first and crashes with
+   `CRSError: The EPSG code is unknown`. **Fix:** set `PROJ_DATA` and `PROJ_LIB` to rasterio's
+   bundled proj data (`backend/.venv/Lib/site-packages/rasterio/proj_data`) before importing
+   rasterio. Applied in `.env.dev` and guarded in `app/services/imagery.py` (`os.environ.setdefault`).
+   No-op on Linux/Docker where PostGIS's PROJ is not on the path.
+8. **Celery prefork pool fails on Windows (FIXED).** Celery's default `prefork` pool uses
+   shared memory semaphores that Windows denies (`PermissionError: [WinError 5]`). **Fix:**
+   use `--pool=solo --concurrency=1` on Windows. Applied in `scripts/worker.sh` via OS detection.
+   Production (Linux/Docker) continues to use prefork with concurrency=2.
 
 ---
 
@@ -259,7 +317,6 @@ internal services (db/redis) not exposed to host.
 
 ## 13. Known limitations / caveats
 
-- **No real-imagery E2E run yet** (see §2).
 - **Potholes/sub-meter not feasible** with Sentinel-2 (see §1).
 - **Edit boundary = redraw-to-replace**, not vertex dragging.
 - **Import = GeoJSON only** (Polygon/Feature/FeatureCollection/MultiPolygon→first ring). No
@@ -294,31 +351,39 @@ edit boundary (redraw), GeoJSON import.
 
 ## 15. Handy diagnostics
 
-```bash
-# is the stack up?
-ss -ltn | grep -E ':8000|:3000|:5432|:6379'
+```cmd
+:: is the stack up? (CMD)
+netstat -an | findstr ":8000 :3000 :5432 :6379"
 curl -s http://localhost:8000/api/health
 
-# register + login smoke test
-curl -s -X POST http://localhost:8000/api/auth/register -H 'Content-Type: application/json' \
-  -d '{"organization_name":"Test","email":"you@example.com","password":"testpass123","full_name":"You"}'
-curl -s -X POST http://localhost:8000/api/auth/login -H 'Content-Type: application/json' \
-  -d '{"email":"you@example.com","password":"testpass123"}'
+:: register + login smoke test
+curl -s -X POST http://localhost:8000/api/auth/register -H "Content-Type: application/json" ^
+  -d "{\"organization_name\":\"Test\",\"email\":\"you@example.com\",\"password\":\"testpass123\",\"full_name\":\"You\"}"
+curl -s -X POST http://localhost:8000/api/auth/login -H "Content-Type: application/json" ^
+  -d "{\"email\":\"you@example.com\",\"password\":\"testpass123\"}"
 
-# count users (from repo root)
-set -a && . ./.env.dev && set +a && cd backend && . .venv/bin/activate && python -c \
- "from sqlalchemy import select,func; from app.database import SessionLocal; from app.models import User; \
-  db=SessionLocal(); print('users:', db.scalar(select(func.count()).select_from(User)))"
+:: run standalone Sentinel-2 test (no DB/Celery needed)
+cd C:\Users\hrish\Documents\gdApp\backend
+set PROJ_DATA=C:\Users\hrish\Documents\gdApp\backend\.venv\Lib\site-packages\rasterio\proj_data
+set PROJ_LIB=%PROJ_DATA%
+.venv\Scripts\python scripts\test_sentinel.py
 
-# backend logs are in the terminal running `make backend`; worker logs in `make worker`
+:: run full detection task synchronously (needs DB running, no Celery broker)
+cd C:\Users\hrish\Documents\gdApp\backend
+set POSTGRES_USER=gdapp& set POSTGRES_PASSWORD=devpass& set POSTGRES_DB=gdapp& set POSTGRES_HOST=localhost& set POSTGRES_PORT=5432
+set REDIS_URL=redis://localhost:6379/0& set JWT_SECRET=dev-only-secret
+set THUMBNAIL_DIR=C:\Users\hrish\Documents\gdApp\.thumbnails
+set PROJ_DATA=C:\Users\hrish\Documents\gdApp\backend\.venv\Lib\site-packages\rasterio\proj_data
+.venv\Scripts\python -c "from app.workers.tasks import analyze_plot; print(analyze_plot.apply(args=['PLOT-UUID-HERE']).get())"
 ```
 
 ---
 
 ## 16. Quick "resume work" checklist
 
-1. `cd /home/winterwolf/newProject/gdApp`, read this file + `ARCHITECTURE.md`.
-2. Start services (`make backend` / `worker` / `beat` / `frontend`) if not running.
-3. Register a fresh org/user in the UI.
-4. Draw or import a plot; click **Analyze now**; watch `make worker` logs.
-5. Pick the next feature from §14 (recommended: notifications + cloud masking).
+1. Read this file + `ARCHITECTURE.md`. Project root: `C:\Users\hrish\Documents\gdApp`.
+2. Verify services are up: `netstat -an | findstr ":5432 :6379"` (PostgreSQL + Memurai must be running).
+3. Start backend, worker, beat, frontend in 4 CMD windows (see §5).
+4. Open http://localhost:3000. Register a fresh org/user (or use existing test accounts).
+5. Draw or import a plot; click **Analyze now**; watch the worker CMD window for detection logs.
+6. Pick the next feature from §14 (recommended: notifications + cloud masking).
