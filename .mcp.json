@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "graphify": {
+      "command": "/home/winterwolf/.local/share/uv/tools/graphifyy/bin/python",
+      "args": [
+        "-m",
+        "graphify.serve",
+        "/home/winterwolf/newProject/gdApp/graphify-out/graph.json"
+      ]
+    }
+  }
+}

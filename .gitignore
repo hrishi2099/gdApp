@@ -36,3 +36,4 @@ backend/test_output/
 
 # IDE / tooling
 .claude/
+graphify-out/

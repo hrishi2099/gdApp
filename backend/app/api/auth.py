@@ -112,6 +112,8 @@ def refresh(
     user = db.get(User, user_id)
     if user is None or not user.is_active:
         raise invalid
+    log_action(db, action="token_refresh", actor_id=user.id, organization_id=user.organization_id, request=request)
+    db.commit()
     return _tokens(user)
 
 

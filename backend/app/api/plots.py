@@ -166,9 +166,20 @@ def delete_plot(
 @router.post("/{plot_id}/analyze", status_code=status.HTTP_202_ACCEPTED)
 def analyze_plot_now(
     plot_id: uuid.UUID,
+    request: Request,
     db: Session = Depends(get_db),
     user: User = Depends(require_analyst),
 ) -> dict[str, str]:
     plot = _get_plot(db, user, plot_id)
+    log_action(
+        db,
+        action="plot_analyze",
+        actor_id=user.id,
+        organization_id=user.organization_id,
+        target_type="plot",
+        target_id=str(plot.id),
+        request=request,
+    )
+    db.commit()
     _enqueue_analysis(plot.id)
     return {"status": "queued", "plot_id": str(plot.id)}
